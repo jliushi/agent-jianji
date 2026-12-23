@@ -1,0 +1,6 @@
+name = "swarm-tpl-wuha-clip-6team"
+version = "1.0.0"
+category = "extension"
+entry = "main:apply"
+description = "GAH swarm team template: 五哈混剪六人团队"
+description_zh = "GAH 蜂群团队模板：五哈混剪六人团队 — 豆包与 magpie-wbds 承担高频编/审/剪/质检/运营，gpt-6.3-astra（fr-copy）专注综艺特效与观感研究；含 5 条任务线程与 1 个零 token 复盘监听。"
