@@ -1,17 +1,25 @@
 # agent剪辑
 
-豆包与 magpie-wbds 承担高频编/审/剪/质检/运营，gpt-6.3-astra（fr-copy）专注综艺特效与观感研究；含 5 条任务线程与 1 个零 token 复盘监听。
+GenericAgent-Harness 的视频剪辑插件。选一个本机素材目录，可以直接出片，也可以先调整分镜。工作台在本机用 FFmpeg 合成视频，直接剪辑无需配置对话模型或生图服务。
 
-## 成员（6 名）
+## 安装
 
-- `story-writer`（编剧） — `magpie-wbds`
-- `clip-judge`（审片人） — `doubao-seed-2.2-turbo`
-- `editor`（剪辑师） — `doubao-seed-2.2-turbo`
-- `qa-gate`（质检合规） — `magpie-wbds`
-- `fx-researcher`（综艺与短视频观感研究员） — `gpt-6.3-astra`
-- `ops`（账号运营） — `magpie-wbds`
+1. 安装 [GenericAgent-Harness](https://github.com/jliushi/GenericAgent-Harness) 和带 libass、libx264、afftdn、dialoguenhance 的 FFmpeg，确保启动 GAH 的环境能找到 ffmpeg、ffprobe。
+2. 在 GAH 的插件市场搜索 `agent-jianji`，或从 Git 地址 `https://github.com/jliushi/agent-jianji.git` 导入。已启用本地开发版 `swarm-workflows` 时，先停用开发版，两个版本提供相同的团队工具。
+3. 在插件设置中安装依赖，启用蜂群和 agent剪辑。打开工作台，选择素材目录。如果没有文件选择器，填入 GAH 所在电脑上的绝对路径。
 
-## 如何使用
+## 剪辑
 
-1. **通过插件市场安装**：将本目录推送到公开 GitHub 仓库并添加 topic `ga-harness-plugin`，即可在 GAH「设置 → 插件市场」一键安装；启用该插件后重启 GAH，模板会自动加入「团队模板」列表。
-2. **直接导入**：也可在 GAH「团队动态 → 团队模板 → 导入分享」中粘贴 `team-template.json` 内容或填入 GitHub 仓库地址直接导入。
+- **直接出片** · 选择画幅、每条秒数和条数。支持竖屏、横屏、方形，单条 1 到 600 秒，一次最多 20 条。高光选镜综合画面变化、声音强弱、台词和关键词。综艺、叙事、产品和电影感各有不同的镜头长度与评分规则。素材不足时按可用时长出片，并显示实际条数。
+- **生成分镜** · 切换每条成片，调整镜头顺序、入点、出点、备注和字幕。时间均按原片秒数填写。编辑后按分镜实际时长导出。可以取消正在进行的任务，已完成的成片会保留。
+- **原声字幕** · 默认读取同名 SRT、VTT、ASS 或 SSA。快速识别使用 Whisper tiny，精细识别使用 small，有同名字幕时优先读取。首次转写会下载对应模型，可用环境变量 GAH_WHISPER_MODEL 指定本地模型目录。关键词匹配依赖字幕或转写文本。
+- **画面与声音** · 可选择去重、原声、降噪或人声增强。横向裁剪时，人脸跟随会根据检测到的主要正脸平移构图，未检测到时使用默认构图。
+- **输出** · 工作区的“成片”目录保存 MP4、封面和有台词时的 SRT。重名自动另存。勾选剪映草稿可生成包含原片切点和字幕轨的草稿文件夹，将该文件夹放入剪映草稿目录，保持原片路径可用。跟随裁剪、音频处理和字幕样式体现在 MP4 中。过程分镜保存在工作区的 `.agent-jianji/cuts` 下。
+
+## 团队创作
+
+提供 `swarm.mode.templates` 和 `swarm.workflow_tools` 的 GAH 版本会显示团队创作入口。较早的 GAH 版本可使用直接剪辑。团队模板包含策划编剧、制作剪辑、审片和专家岗位，使用前按本机模型配置调整岗位。团队模式可按配置调用外部模型、生图、配音和审片服务。完整视频审片需在设置中开启并明确要求使用。
+
+## 开发
+
+仓库包含可直接加载的 client.js 和源码。修改前端后，在装好前端依赖的 GAH 仓库根目录运行 `node frontend/build-plugins.mjs <插件目录>`。插件目录下运行 `python -m pytest -q tests/test_edit.py` 可检查剪辑时长、分镜校验、音轨处理和缓存。

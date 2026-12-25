@@ -1,6 +1,74 @@
 name = "agent-jianji"
-version = "1.0.0"
+version = "5.0.0"
 category = "extension"
 entry = "main:apply"
-description = "agent剪辑 — GAH swarm team template"
-description_zh = "agent剪辑 — GAH 蜂群团队模板。豆包与 magpie-wbds 承担高频编/审/剪/质检/运营，gpt-6.3-astra（fr-copy）专注综艺特效与观感研究。含 5 条任务线程与 1 个零 token 复盘监听。"
+inject = ["web.host", "swarm.mode", "workspaces"]
+provides = ["swarm.model_route", "swarm.workflow_tools"]
+packages = ["edge-tts>=7.4", "faster-whisper>=1.2,<2", "huggingface-hub>=0.25,<1", "opencv-python-headless>=4.10,<5", "pyJianYingDraft>=0.3.1,<0.4", "pysubs2>=1.7,<2"]
+isolated = true
+description = "agent剪辑 | Local highlight editing, speech captions, batch video exports and editable Jianying drafts for GAH."
+description_zh = "agent剪辑 · 高光选镜、原声字幕、分镜调整、批量出片和剪映草稿。支持团队创作与审片。"
+
+[settings.gemini_review]
+type = "boolean"
+default = false
+label = "Enable full video review with Gemini"
+label_zh = "允许审片员用 Gemini 复核整片"
+description_zh = "开启后，审片员可按用户要求向 Gemini Helium 发送成片核对声音和连续动作。"
+
+[settings.image_api_key]
+type = "string"
+secret = true
+default = ""
+label = "Image API key"
+label_zh = "生图 API Key"
+description = "Key of the OpenAI-compatible image API. Empty = environment variable GAH_IMAGE_API_KEY."
+description_zh = "OpenAI 兼容生图接口的密钥。留空时读取环境变量 GAH_IMAGE_API_KEY。"
+
+[settings.image_base_url]
+type = "string"
+default = "https://l0veyou.com/v1"
+label = "Image API base URL"
+label_zh = "生图接口地址"
+description = "Base URL ending in /v1. The plugin calls /images/generations and /images/edits only, never video generation."
+description_zh = "以 /v1 结尾。插件只调用 /images/generations 和 /images/edits，不调用视频生成。"
+
+[settings.image_model]
+type = "string"
+default = "gpt-image-2-6-full"
+label = "Image model"
+label_zh = "生图模型"
+
+[settings.image_size]
+type = "string"
+default = "1024x1024"
+label = "Image size"
+label_zh = "生图尺寸"
+description = "Sent as size. l0veyou only accepts 1K sizes (1024x1024, 1K or auto)."
+description_zh = "作为 size 发送。l0veyou 目前只接受 1K 档（1024x1024、1K 或 auto）。"
+
+[settings.image_concurrency]
+type = "integer"
+min = 1
+max = 8
+default = 4
+label = "Parallel image requests"
+label_zh = "并行生图数"
+
+[settings.image_batch_limit]
+type = "integer"
+min = 1
+max = 4
+default = 4
+label = "Images per call"
+label_zh = "单次最多生图张数，默认 4 张"
+
+[settings.image_retries]
+type = "integer"
+min = 0
+max = 3
+default = 1
+label = "Retries on timeout"
+label_zh = "超时重试次数"
+description = "Each retry may be billed again if the server finished the first attempt."
+description_zh = "服务端超时后重试。若首次请求其实已在服务端完成，重试可能再次扣费。"
