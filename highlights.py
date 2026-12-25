@@ -27,11 +27,17 @@ class Shot:
     reason: str
     signature: bytes
     words: str
+    cue_ids: frozenset[int] = frozenset()
 
 
-def candidates(ranges, features, transcripts, style, keywords, target):
+def keyword_terms(keywords):
+    return [s for s in re.split(r'[，,、\s]+', keywords) if s]
+
+
+def candidates(ranges, features, transcripts, style, keywords, target, search_forms=None):
     typical, _, motion_weight, emphasis = STYLES[style]
-    terms = [s.casefold() for s in re.split(r'[，,、\s]+', keywords) if s]
+    forms = search_forms or {}
+    terms = {term: forms.get(term, term).casefold() for term in keyword_terms(keywords)}
     length = min(target, typical)
     starts = {key: [cue['start'] for cue in cues] for key, cues in transcripts.items()}
     for path, start, end, _ in ranges:
@@ -44,14 +50,19 @@ def candidates(ranges, features, transcripts, style, keywords, target):
         for i in range(1, count + 1):
             right = start + (end - start) * i / count
             if times and i < count:
-                pos = bisect_left(times, right - min(1, length / 4))
-                near = [t for t in times[pos:pos + 6] if left + .4 <= t <= min(end - .4, right + min(1, length / 4))]
+                pos = bisect_left(times, right)
+                nearby = cues[max(0, pos - 1):pos + 1]
+                boundaries = [c[key] for c in nearby for key in ('start', 'end')]
+                near = [t for t in boundaries if left + .4 <= t <= end - .4 and abs(t - right) <= min(1.5, length / 3)
+                        and not any(c['start'] < t < c['end'] for c in nearby)]
                 if near:
                     right = min(near, key=lambda t: abs(t - right))
             if i == count:
                 right = end
             first = max(0, bisect_left(times, left) - 1)
-            words = ''.join(c['text'] for c in cues[first:bisect_left(times, right)] if c['end'] > left).casefold()
+            indices = [j for j in range(first, bisect_left(times, right)) if cues[j]['end'] > left]
+            lines = (cues[j]['text'] for j in indices)
+            words = ''.join(forms.get(line, line) for line in lines).casefold()
             samples = frames[int(2 * left):math.ceil(2 * right)]
             intensity = levels[int(left):math.ceil(right)]
             motion = sum(sum(abs(x - y) for x, y in zip(a, b)) / len(a)
@@ -68,19 +79,22 @@ def candidates(ranges, features, transcripts, style, keywords, target):
             if re.search(emphasis, words):
                 score += 3
                 reasons.append('重点台词')
-            hits = [term for term in terms if term in words]
+            hits = [term for term, match in terms.items() if match in words]
             if hits:
                 score += 10 + len(hits)
                 reasons.append('命中“' + hits[0] + '”')
             signature = b''.join(samples[min(len(samples)-1, int(len(samples)*p))] for p in (.15, .5, .85)) if samples else b''
             yield Shot(path, left, right, score, ' · '.join(reasons) or '保留上下文', signature,
-                       re.sub(r'\W+', '', words))
+                       re.sub(r'\W+', '', words), frozenset(indices))
             left = right
 
 
 def duplicate(shot, chosen):
     for other in chosen:
         if abs((other.end - other.start) - (shot.end - shot.start)) > .75:
+            continue
+        # Two portions of one utterance are different footage, even when their subtitle text is identical.
+        if shot.path == other.path and not shot.cue_ids.isdisjoint(other.cue_ids):
             continue
         if min(len(shot.words), len(other.words)) >= 7:
             if SequenceMatcher(None, shot.words, other.words).ratio() > .9:
@@ -124,10 +138,23 @@ def pick(shots, seconds, count, dedupe):
             chosen.append((shot, start / 1000, (start + duration) / 1000))
             left -= duration
         if chosen:
-            # Keep the hook first and preserve source order for the rest of the story.
-            chosen[1:] = sorted(chosen[1:], key=lambda row: (str(row[0].path), row[1]))
+            # Keep the strongest scene first, including any adjacent lead-in from the same dialogue.
+            hook = chosen[0]
+            chosen.sort(key=lambda row: (str(row[0].path), row[1]))
+            start = chosen.index(hook)
+            stop = start + 1
+            while start and continues(chosen[start - 1], chosen[start]):
+                start -= 1
+            while stop < len(chosen) and continues(chosen[stop - 1], chosen[stop]):
+                stop += 1
+            chosen = chosen[start:stop] + chosen[:start] + chosen[stop:]
             outputs.append([clip(s.path, a, b, s.reason) for s, a, b in chosen])
     return outputs
+
+
+def continues(previous, current):
+    return (previous[0].path == current[0].path and previous[2] == current[1]
+            and bool(previous[0].words or current[0].words))
 
 
 def clip(path, start, end, reason=''):

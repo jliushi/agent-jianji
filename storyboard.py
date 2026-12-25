@@ -22,7 +22,7 @@ try:
 except ImportError:  # run as a script next to media.py
     import media
 
-VERSION = 1  # bump when rendering changes, so cached scenes are rebuilt
+VERSION = 2  # bump when rendering changes, so cached scenes are rebuilt
 SIZES = {"9:16": (1080, 1920), "16:9": (1920, 1080), "1:1": (1080, 1080), "3:4": (1080, 1440), "4:3": (1440, 1080)}
 DEFAULT_VOICE = "zh-CN-YunxiNeural"
 MOTIONS = ("in", "out", "left", "right", "up", "down", "none")
@@ -461,7 +461,7 @@ def tempo(speed):
 def render_scene(item, board, target):
     width, height, fps = board["width"], board["height"], board["fps"]
     length = item["render_seconds"]
-    frames = max(1, round(length * fps))
+    frames = item["frames"]
     fit = item["fit"] or default_fit(item, width, height)
     command = ["ffmpeg", "-nostdin", "-v", "error", "-y"]
     graph = []
@@ -472,18 +472,18 @@ def render_scene(item, board, target):
         graph += canvas(fit, width, height, item["focus"], item["focus_y"], track=item["track"],
                         src=f"[0:V:0]setpts=(PTS-STARTPTS)/{item['speed']:.4f},fps={fps},")
         graph.append(f"[canvas]setsar=1,tpad=stop_mode=clone:stop_duration={hold:.3f},"
-                     f"trim=duration={length:.3f},format=yuv420p[v]")
+                     f"trim=end_frame={frames},format=yuv420p[v]")
     elif item["kind"] == "image":
-        command += ["-loop", "1", "-framerate", str(fps), "-t", f"{length + 1 / fps:.3f}", "-i", str(item["source"])]
+        command += ["-framerate", str(fps), "-i", str(item["source"])]
         z, x, y = zoom(item["motion"], frames)
         graph += canvas(fit, width * 2, height * 2, src="[0:v]")
-        graph.append(f"[canvas]zoompan=z='{z}':x='{x}':y='{y}':d=1:s={width}x{height}:fps={fps},"
-                     f"setsar=1,format=yuv420p[v]")
+        graph.append(f"[canvas]zoompan=z='{z}':x='{x}':y='{y}':d={frames}:s={width}x{height}:fps={fps},"
+                     f"trim=end_frame={frames},setsar=1,format=yuv420p[v]")
     else:
         top, bottom = item["color"], shade(item["color"], 0.45)
         command += ["-f", "lavfi", "-i", f"gradients=s={width}x{height}:c0=0x{top}:c1=0x{bottom}:x0=0:y0=0:"
                                          f"x1={width}:y1={height}:speed=0.006:r={fps}:d={length + 1:.3f}"]
-        graph.append(f"[0:v]setsar=1,format=yuv420p[v]")
+        graph.append(f"[0:v]trim=end_frame={frames},setsar=1,format=yuv420p[v]")
     sounds = []
     if item.get("voice_file"):
         command += ["-i", str(item["voice_file"])]
@@ -508,10 +508,11 @@ def render_scene(item, board, target):
     else:
         graph.append("anullsrc=r=48000:cl=stereo[silence]")
         last = "[silence]"
-    graph.append(f"{last}apad,atrim=duration={length:.3f},asetpts=PTS-STARTPTS[a]")
+    # Limit each stream independently. An output frame limit can stop FFmpeg before the last audio packet.
+    graph.append(f"{last}apad,atrim=end_sample={round(length * 48000)},asetpts=N/SR/TB[a]")
     temp = target.with_name(target.stem + ".part.mkv")
     command += ["-filter_complex", ";".join(graph), "-map", "[v]", "-map", "[a]",
-                "-frames:v", str(frames), "-r", str(fps), *ENCODE, "-t", f"{length:.3f}", str(temp)]
+                "-r", str(fps), *ENCODE, str(temp)]
     try:
         media.run(command, timeout=900, cancelled=board["cancelled"])
     except Exception as exc:
@@ -565,6 +566,9 @@ def plan_timeline(board, cache):
         item["start"] = start
         item["visible"] = visible
         item["render_seconds"] = visible + (overlap if position < count - 1 else 0)
+        # Round absolute cut points so a fraction of a frame cannot accumulate at every join.
+        end_frame = round((start + item["render_seconds"]) * board["fps"])
+        item["frames"] = max(1, end_frame - round(start * board["fps"]))
         start += visible
     if overlap and any(item["visible"] < overlap * 2 for item in board["scenes"]):
         warnings.append("有镜头短于两倍转场时长，转场会显得仓促")
@@ -575,7 +579,7 @@ def scene_key(item, board):
     source = item.get("source")
     stat = source.stat() if source else None
     fields = {key: item.get(key) for key in ("kind", "src_in", "src_out", "speed", "audio", "focus", "focus_y",
-                                             "motion", "color", "fit", "track", "render_seconds", "lead")}
+                                             "motion", "color", "fit", "track", "render_seconds", "frames", "lead")}
     fields["audio_mode"] = board["audio_mode"]
     return digest({"v": VERSION, **fields, "source": str(source or ""), "mtime": stat and stat.st_mtime_ns,
                    "bytes": stat and stat.st_size, "voice": str(item.get("voice_file") or ""),
@@ -617,8 +621,11 @@ def assemble(board, segments, total, work, target):
             graph.append(f"{audio}[{index}:a]acrossfade=d={overlap:.3f}:c1=tri:c2=tri[ax{index}]")
             video, audio = f"[vx{index}]", f"[ax{index}]"
     else:
-        pairs = "".join(f"[{index}:v][{index}:a]" for index in range(count))
-        graph.append(f"{pairs}concat=n={count}:v=1:a=1[vcat][acat]")
+        # Joint concat pads the shorter stream at every cut. Keep speech on its sample timeline.
+        videos = "".join(f"[{index}:v]" for index in range(count))
+        audios = "".join(f"[{index}:a]" for index in range(count))
+        graph.append(f"{videos}concat=n={count}:v=1:a=0,settb=1/{board['fps']},setpts=N[vcat]")
+        graph.append(f"{audios}concat=n={count}:v=0:a=1,asetpts=N/SR/TB[acat]")
         video, audio = "[vcat]", "[acat]"
     events = text_events(board)
     if events:

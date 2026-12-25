@@ -105,12 +105,12 @@ def checkpoint(cancelled):
         raise RuntimeError('已取消剪辑')
 
 
-def transcripts_for(files, body, cancelled):
+def transcripts_for(files, body, cancelled, keywords):
     mode = body.get('subtitles', 'existing')
     if mode not in ('none', 'existing', 'tiny', 'small'):
         raise ValueError('字幕模式无效')
     if mode == 'none':
-        return {}
+        return {}, {}
     jobs = {}
     for path, info in files.items():
         subtitle = next((path.with_suffix(ext) for ext in ('.srt', '.vtt', '.ass', '.ssa')
@@ -118,8 +118,9 @@ def transcripts_for(files, body, cancelled):
         if subtitle or (mode != 'existing' and info['audio']):
             jobs[str(path)] = str(subtitle) if subtitle else None
     if not jobs:
-        return {}
-    return local_tools.invoke('transcribe', {'files': jobs, 'model': mode}, cancelled)
+        return {}, {}
+    request = {'files': jobs, 'model': mode, 'terms': highlights.keyword_terms(keywords)}
+    return local_tools.invoke('transcribe', request, cancelled)
 
 
 def prepare(body, cancelled, progress=lambda message: None):
@@ -148,15 +149,15 @@ def prepare(body, cancelled, progress=lambda message: None):
         raise ValueError('素材中没有足够长的非黑屏片段')
     checkpoint(cancelled)
     progress('正在处理原声和字幕')
-    transcripts = transcripts_for(files, body, cancelled)
+    keywords = str(body.get('keywords') or '').strip()[:300]
+    transcripts, search_forms = transcripts_for(files, body, cancelled, keywords)
     warnings = []
     if body.get('subtitles') in ('small', 'tiny') and not any(transcripts.values()):
         warnings.append('未识别到台词，请检查音轨或在分镜中补充字幕')
     elif body.get('subtitles') == 'existing' and not any(transcripts.values()):
         warnings.append('未找到同名字幕。需要转写原声时，选择快速识别或精细识别。')
-    keywords = str(body.get('keywords') or '').strip()[:300]
     if smart:
-        shots = highlights.candidates(ranges, features, transcripts, style, keywords, seconds)
+        shots = highlights.candidates(ranges, features, transcripts, style, keywords, seconds, search_forms)
         outputs = highlights.pick(shots, seconds, int(count), body.get('dedupe', False))
         if keywords and not any('命中' in c['note'] for group in outputs for c in group):
             warnings.append('未命中关键词，已按画面变化、音量和可用台词选镜')
@@ -192,6 +193,7 @@ def build_board(plan, group, cancelled):
         tracks = [[] for _ in group]
     timeline = 0.0
     entries = []
+    last_cue = None
     for clip, points in zip(group, tracks):
         scene = {key: clip[key] for key in ('video', 'in', 'out', 'audio', 'note')}
         if points:
@@ -203,7 +205,12 @@ def build_board(plan, group, cancelled):
             if entries:
                 begin = max(begin, entries[-1]['end'])
             if end - begin >= .04 and cue['text'].strip():
-                entries.append({'start': round(begin, 3), 'end': round(end, 3), 'text': cue['text'].strip()})
+                identity = (clip['video'], cue['start'], cue['end'], cue['text'])
+                if last_cue == identity and entries[-1]['end'] == round(begin, 3):
+                    entries[-1]['end'] = round(end, 3)
+                else:
+                    entries.append({'start': round(begin, 3), 'end': round(end, 3), 'text': cue['text'].strip()})
+                last_cue = identity
         timeline += clip['out'] - clip['in']
     board['source_captions'] = entries
     return board

@@ -1,10 +1,10 @@
 name = "agent-jianji"
-version = "5.0.0"
+version = "5.0.1"
 category = "extension"
 entry = "main:apply"
 inject = ["web.host", "swarm.mode", "workspaces"]
 provides = ["swarm.model_route", "swarm.workflow_tools"]
-packages = ["edge-tts>=7.4", "faster-whisper>=1.2,<2", "huggingface-hub>=0.25,<1", "opencv-python-headless>=4.10,<5", "pyJianYingDraft>=0.3.1,<0.4", "pysubs2>=1.7,<2"]
+packages = ["edge-tts>=7.4", "faster-whisper>=1.2,<2", "huggingface-hub>=0.25,<1", "opencv-python-headless>=4.10,<5", "pyJianYingDraft>=0.3.1,<0.4", "pysubs2>=1.7,<2", "opencc-python-reimplemented>=0.1.7,<0.2"]
 isolated = true
 description = "agent剪辑 | Local highlight editing, speech captions, batch video exports and editable Jianying drafts for GAH."
 description_zh = "agent剪辑 · 高光选镜、原声字幕、分镜调整、批量出片和剪映草稿。支持团队创作与审片。"

@@ -50,6 +50,31 @@ def test_keywords_beat_duplicates():
     assert len(groups) == 1 and groups[0][0]['video'] == '2.mp4'
 
 
+def test_dialogue_keeps_its_lead_in_and_spanning_cues_are_merged():
+    source = Path('speech.mp4')
+    cues = [{'start': 0, 'end': 1.28, 'text': '今天早上'}, {'start': 1.66, 'end': 3.98, 'text': '去公园'}]
+    shots = highlights.candidates([(source, 0, 6, [])], {}, {str(source): cues}, 'general', '公园', 6)
+    group, = highlights.pick(shots, 6, 1, False)
+    assert [(c['in'], c['out']) for c in group] == [(0, 3.98), (3.98, 6)]
+    # Also exercise a manually placed cut inside the last line.
+    group[0]['out'] = group[1]['in'] = 3.0
+    group[0]['cues'], group[1]['cues'] = cues, cues[1:]
+    plan = dict(width=360, height=640, style='general', tracking=False, audio_mode='original')
+    assert edit.build_board(plan, group, threading.Event())['source_captions'] == cues
+
+
+def test_dedupe_keeps_distinct_parts_of_one_subtitle():
+    source = Path('speech.mp4')
+    text = '小林帶著兩隻橘貓去公園'
+    cues = [{'start': 1, 'end': 9, 'text': text}, {'start': 10, 'end': 15, 'text': text}]
+    shots = highlights.candidates([(source, 0, 15, [])], {}, {str(source): cues}, 'general', '公园', 15,
+                                  {text: '小林带着两只橘猫去公园'})
+    group, = highlights.pick(shots, 15, 1, True)
+    assert [(clip['in'], clip['out']) for clip in group] == [(0, 5), (5, 10)]
+    assert group[0]['note'] == '命中“公园”'
+    assert cues[0]['text'] == text
+
+
 def test_revision_uses_original_bounds():
     from jianji_test.cut_jobs import revise
     clip = dict(highlights.clip(Path('one.mp4'), 2, 3), duration=4)
@@ -59,6 +84,21 @@ def test_revision_uses_original_bounds():
             revise(plan, [[{**clip, **patch}]])
     revised = revise(plan, [[{**clip, 'in': 1, 'note': '调整切点'}]])
     assert length(revised['outputs'][0]) == 2 and clip['in'] == 2
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize('transition', ['cut', 'fade'])
+def test_short_shots_preserve_video_and_audio_duration(tmp_path, transition):
+    plan = tmp_path / 'board.json'
+    scenes = [{'color': '#bb9933', 'seconds': .3125} for _ in range(16)]
+    plan.write_text(json.dumps({'size': '240x320', 'transition': transition, 'transition_seconds': .1,
+                                'scenes': scenes}), encoding='utf8')
+    result = edit.storyboard.build(plan, tmp_path / 'out.mp4')
+    info = subprocess.check_output(['ffprobe', '-v', 'error', '-show_entries', 'stream=codec_type,duration,nb_frames',
+                                    '-of', 'json', result['file']])
+    streams = {stream['codec_type']: stream for stream in json.loads(info)['streams']}
+    assert int(streams['video']['nb_frames']) == 150
+    assert float(streams['audio']['duration']) == pytest.approx(5, abs=.01)
 
 
 @needs_ffmpeg

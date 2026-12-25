@@ -77,7 +77,20 @@ def transcribe(request):
         segments, _ = model.transcribe(source, vad_filter=True, beam_size=3, word_timestamps=True,
                                        condition_on_previous_text=False)
         results[source] = list(phrases(segments))
-    return results
+    # Whisper can return traditional characters for Mandarin. Only normalize the search index.
+    try:
+        from opencc import OpenCC
+    except ImportError:  # Previously installed subtitle environments still support exact matching.
+        return results, {}
+    converter = OpenCC('t2s')
+    texts = {cue['text'] for cues in results.values() for cue in cues}
+    texts.update(request.get('terms', []))
+    search_forms = {}
+    for text in texts:
+        simplified = converter.convert(text)
+        if simplified != text:
+            search_forms[text] = simplified
+    return results, search_forms
 
 
 def track(request):
