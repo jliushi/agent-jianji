@@ -2,7 +2,7 @@
   "format": "gah-swarm-template",
   "version": 1,
   "id": "wuha-clip-6team",
-  "name": "五哈混剪六人团队",
+  "name": "agent剪辑",
   "description": "豆包与 magpie-wbds 承担高频编/审/剪/质检/运营，gpt-6.3-astra（fr-copy）专注综艺特效与观感研究；含 5 条任务线程与 1 个零 token 复盘监听。",
   "exported_at": "2026-12-23T13:49:33+08:00",
   "boss": {
